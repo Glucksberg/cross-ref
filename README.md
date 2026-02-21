@@ -73,13 +73,84 @@ ln -s "$(pwd)/cross-ref" ~/.claude/skills/cross-ref
 
 ## Usage
 
-In Claude Code:
+### Quick start
+
+In Claude Code, just ask in natural language:
 
 ```
-Analyze cross-references for owner/repo
+Run cross-ref on openclaw/openclaw. Use 1400 PRs (open only) and 1400 issues.
 ```
 
-The skill always starts in `plan` mode (dry-run). You review the report, pick actions per cluster, then choose whether to execute.
+Or more casually:
+
+```
+Find duplicate PRs and missing issue links in owner/repo
+```
+
+The skill activates automatically when Claude detects the intent.
+
+### What happens step by step
+
+**Phase 1 — Data fetch** (~2-3 min for 1000 PRs). The skill runs `fetch-data.sh` to pull PR/issue metadata from the GitHub API and build compact indexes.
+
+**Phase 2 — Parallel analysis** (~3-5 min). Spawns N parallel Sonnet subagents (1000 PRs / 50 per batch = 20 subagents). Each one analyzes its batch of PRs against the full issue and PR indexes, looking for evidence-based connections.
+
+**Phase 3 — Cluster & score**. Merges all subagent results, deduplicates, groups connected findings into thematic clusters, and scores each cluster 0-10 on actionability.
+
+**Phase 3b — Verification**. A single verification agent fetches deeper data (PR diffs, full issue bodies, comment threads) to confirm or reject each candidate. False positives get caught here.
+
+**Phase 4 — Report**. You get a structured report organized by clusters, sorted by score. Each cluster shows its theme, items involved, evidence, and suggested actions.
+
+### You decide what to do
+
+The skill **always starts in `plan` mode** (dry-run). Nothing is posted until you explicitly say so. After reviewing the report, you're presented with a strategy table:
+
+```
+┌─────────────┬───────────────────┬──────────┬───────────┬──────────────┐
+│ Strategy    │ Rate              │ Daily    │ Comments  │ Est. Time    │
+│             │                   │ Max      │ to Post   │              │
+├─────────────┼───────────────────┼──────────┼───────────┼──────────────┤
+│ Conservative│ 1/75-135s (jitter)│ 60       │ {high}    │ ~90 min      │
+│ Moderate    │ 1/75-135s (jitter)│ 60       │ {h+m}     │ ~90 min      │
+│ Dry Run     │ —                 │ —        │ 0         │ Instant      │
+│ Manual Pick │ 1/75-135s (jitter)│ 60       │ {custom}  │ depends      │
+└─────────────┴───────────────────┴──────────┴───────────┴──────────────┘
+```
+
+For each cluster you choose:
+- **Comment only** — link the items with a helpful comment
+- **Comment + label** — link and add labels (e.g., `duplicate`)
+- **Comment + close** — link and close duplicate PRs (high confidence only)
+- **Skip** — ignore this cluster
+- **Manual** — handle it yourself
+
+### Resume support
+
+The script saves progress to `comment-progress.json` after every comment. If it stops mid-run (daily limit, rate limit, Ctrl+C), it resumes from exactly where it left off next time. The daily counter resets at UTC midnight.
+
+### Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `pr_count` | 1000 | How many recent PRs to fetch |
+| `issue_count` | 1000 | How many recent issues to fetch |
+| `pr_state` | `all` | PR state filter: `open`, `closed`, `all` |
+| `issue_state` | `open` | Issue state filter: `open`, `closed`, `all` |
+| `batch_size` | 50 | PRs per subagent batch |
+| `confidence_threshold` | `medium` | Minimum to include in report: `low`, `medium`, `high` |
+| `mode` | `plan` | `plan` = report only (always start here). `execute` = act on findings. |
+
+### Token cost estimate
+
+For a rough idea of what a run costs (Sonnet subagents + Opus orchestrator):
+
+| Scope | Subagents | Sonnet input | Sonnet output | Time |
+|-------|-----------|-------------|---------------|------|
+| 1000 PRs + 1000 issues | 20 | ~600K tokens | ~20K tokens | ~5-8 min |
+| 1400 PRs + 1400 issues | 28 | ~840K tokens | ~28K tokens | ~7-10 min |
+| 4000 PRs + 4000 issues | 80 | ~2.4M tokens | ~80K tokens | ~15-20 min |
+
+Start small (100/100) to validate results before scaling up.
 
 ## File structure
 
