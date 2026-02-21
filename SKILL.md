@@ -179,6 +179,8 @@ Return ONLY a JSON array. No other text.
     "pr_b": 5679,
     "pr_a_author": "@username_a",
     "pr_b_author": "@username_b",
+    "canonical": 5679,
+    "canonical_reason": "Simpler implementation — single-file fix vs 3-file refactor for the same bug",
     "confidence": "high|medium|low",
     "status": "confirmed|manual_review_required",
     "root_cause": "One sentence: what shared problem connects these",
@@ -243,7 +245,7 @@ Each cluster gets a score based on these signals (clamp result to 0-10):
 | Multiple findings in cluster | +1 | More connections = more value |
 | Issue has >5 reactions/comments | +1 | High community interest |
 | PR is not draft | +1 | Ready for review |
-| Cluster has a clear canonical PR | +1 | Easy to pick a winner |
+| Cluster has a clear canonical PR | +1 | Canonical identified by quality or age |
 | Any `manual_review_required` | -2 | Needs human judgment |
 | All items closed | -3 | Low urgency |
 
@@ -385,10 +387,18 @@ These findings had ambiguous evidence that couldn't be resolved automatically:
 
 For each cluster, suggest appropriate actions based on confidence and item states.
 
-**For duplicate PRs (high confidence, both open):**
-1. 💬 **Comment** — link the PRs so authors can coordinate
-2. 🏷️ **Label** — add `duplicate` label to the weaker PR
-3. ❌ **Close** — close the weaker PR as duplicate (only if very clear)
+**For duplicate PRs (high confidence, canonical identified):**
+1. 💬 **Comment on the non-canonical PR** — explain the connection and why the other PR is preferred
+2. 🏷️ **Label** — add `duplicate` label to the non-canonical PR
+3. ❌ **Close** — close the non-canonical PR as duplicate of the canonical one
+
+**For duplicate PRs (high confidence, `manual_review_required` — apples vs oranges):**
+1. 💬 **Comment on both PRs** — link them and note the different approaches
+2. ⚠️ **Flag for human** — present in manual review section, no close/label suggested
+
+**For duplicate PRs (medium confidence):**
+1. 💬 **Comment only** — link the PRs, mention the possible overlap
+2. No close or label without high confidence
 
 **For duplicate PRs (one open, one closed):**
 1. 💬 **Comment** — note the connection for context (lower priority)
@@ -401,8 +411,8 @@ For each cluster, suggest appropriate actions based on confidence and item state
 1. ⚠️ **Flag for human** — present in a separate section, no automated action
 
 **Action rules:**
-- Never suggest closing without high confidence + verification
-- Never suggest labeling without at least medium confidence
+- Never suggest closing without high confidence + verification + canonical identified
+- Never suggest labeling without at least high confidence + canonical identified
 - Always suggest commenting as the minimum action (it's the safest)
 - For clusters with mixed confidence, suggest the action matching the
   lowest-confidence finding (conservative)
@@ -463,7 +473,9 @@ since they don't need the same rate limiting as comments:
 gh issue edit {number} --add-label duplicate --repo {owner/repo}
 # Close PR as duplicate (use heredoc for safe body passing)
 gh pr close {number} --comment "$(cat <<'EOF'
-Closing in favor of #{canonical_pr_number} by @{canonical_author}, which covers the same change ({root_cause_sentence}).
+Closing in favor of #{canonical_pr_number} by @{canonical_author} — {canonical_reason}.
+
+{root_cause_sentence}
 
 Thanks for the contribution, @{closed_pr_author} — your work helped confirm this was worth fixing.
 
@@ -500,16 +512,31 @@ PR #{pr_number} by @{author} ({pr_title}) appears to address this issue.
 _If this doesn't look right, let me know and I'll correct the link._
 ```
 
-For duplicate PRs (comment on the newer PR):
+For duplicate PRs (canonical identified — comment on the non-canonical PR):
 ```
 {opener}
 
-PR #{other_pr_number} by @{other_author} ({other_pr_title}) seems to address
-the same problem.
+PR #{canonical_pr} by @{canonical_author} ({canonical_title}) addresses the same
+problem with {canonical_reason}.
 
 {root_cause_sentence}
 
-Both approaches have merit — might be worth coordinating.
+Recommending #{canonical_pr} as the path forward.
+
+_If this assessment is wrong, reopen and let me know — happy to correct it._
+```
+
+For duplicate PRs (structurally different — comment on both PRs):
+```
+{opener}
+
+PR #{other_pr} by @{other_author} ({other_title}) addresses a similar problem
+but with a different approach.
+
+{root_cause_sentence}
+
+These take different enough paths that a direct comparison isn't straightforward
+— worth coordinating to pick the best direction.
 
 _If these aren't actually related, let me know and I'll correct this._
 ```
